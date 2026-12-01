@@ -39,20 +39,20 @@ npm run lint       # eslint + generated-contract type check
 
 ## Project layout
 
-- `cmd/` -- 24 CLI entrypoints (`graphi`, `bench`, `canary`, `eval`, `release`, `release-gate`, ...)
+- `cmd/` -- 23 CLI entrypoints (`graphi`, `bench`, `canary`, `eval`, `release`, `release-gate`, ...; `cmd/internal/` is a support library, not a binary)
 - `core/` -- domain core: `graphstore`, `model`, `parse`, `tokenizer`, `registry`, `profile`, `community`
 - `engine/` -- analysis modules: `query`, `retrieval`, `search`, `semantic`, `embed`, `link`, `typeresolve`, `opcatalog`, `ledger`, `observe`, ...
 - `internal/` -- guards + infrastructure: `layerguard`, `testgate`, `coverage`, `ingestlock`, `parity`, ...
 - `surfaces/` -- transports: `cli`, `mcp`, `http` (+ SSE + `webui`), `daemon`, `client`, `forge`, `gitlog`, `guard`
 - `web/` -- React 19 + Sigma.js SPA (graph viz), consumes only the `surfaces/http` contract
 - `extensions/` -- `claude-plugin`, `vscode`, `github-action`, plus the bundled example extension
-- `corpus/` -- hero fixtures across 15 languages for eval/parity
+- `corpus/` -- hero fixtures across 17 language dirs for eval/parity (readme claims 22 shipped languages)
 - `docs/` -- `adr/`, `decisions/`, `ledger/`, `eval/`, `tutorial/`, `coverage-matrix.*`, `known-defects.md`
 - `packaging/` -- `homebrew/`, `scoop/`; `install.sh` / `install.ps1` at repo root
 
 ## Conventions
 
-- Layered architecture (`core/` <- `engine/` <- `internal/`, `surfaces/`) is mechanically enforced by `layerguard.yml` + `internal/layerguard`. Keep dependencies one-directional; a layer violation fails CI.
+- Layered architecture (`core/` <- `engine/` <- `internal/`, `surfaces/`) is mechanically enforced by the `layer-direction` job in `.github/workflows/release.yml` (wired into `release-dag.yml`) + `internal/layerguard`. Keep dependencies one-directional; a layer violation fails CI.
 - The default binary stays CGO-free (`cgoconformance.yml`); the `-race` test binary is the sanctioned cgo exception (`lint.yml`).
 - `gofmt -l` must print nothing, `go vet ./...` must pass, and the race run must be green -- all enforced in `lint.yml`. Run them before pushing.
 - `testgate.yml` accepts no expected failures; permission-denial fixtures skip deliberately when the filesystem ignores chmod bits.
