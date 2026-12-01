@@ -39,7 +39,7 @@ Chosen: **dedicated `line-coverage.yml` workflow + statement-weighted gate over 
 
 ## Addendum (2026-12-01, same day)
 
-The first CI run measured the Linux domain number: 78.0% (25531/32737) -- 31 covered statements fewer than the macOS baseline (78.1%), a platform delta in test behavior, not a code change. A 78 threshold therefore fails on CI by 0.001pt. `DOMAIN_THRESHOLD` is committed as 77: a whole-number ratchet below the CI floor, ~1pt of platform slack, still blocking regression and still targeting 80.
+The first CI run measured the Linux domain number at 78.0% (25531/32737 = 77.988%). That is 31 covered statements fewer than the macOS baseline (78.1%) -- a platform delta in test behavior, not a code change. A 78 threshold therefore fails on CI by ~0.012pt (figure corrected per #233; the original addendum said 0.001pt, and PR #231's body and commit c825a286 carry the same wrong figure as historical records). `DOMAIN_THRESHOLD` is committed as 77: a whole-number ratchet below the CI floor, ~1pt of platform slack, still blocking regression and still targeting 80.
 
 ## Artifacts
 

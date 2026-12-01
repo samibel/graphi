@@ -71,8 +71,9 @@ jobs:
 
       # The gate must be SEEN to fail on this commit's profile: threshold 101
       # is unreachable (coverage never exceeds 100), so exit 1 is mandatory;
-      # an empty profile must exit 2. The awk calls sit in `|| rc=$?` so a
-      # non-zero exit is data here, not a step failure.
+      # an empty profile must exit 2, and a missing -v threshold must exit 2
+      # (fail closed, #233). The awk calls sit in `|| rc=$?` so a non-zero
+      # exit is data here, not a step failure.
       - name: tripwire (gate must bite)
         run: |
           set -euo pipefail
@@ -89,4 +90,10 @@ jobs:
             echo "TRIPWIRE FAILED: empty profile exited $rc, want 2" >&2
             exit 1
           fi
-          echo "tripwire OK: threshold 101 exits 1, empty profile exits 2"
+          rc=0
+          awk -f scripts/line-coverage-gate.awk coverage.out > /dev/null 2>&1 || rc=$?
+          if [ "$rc" -ne 2 ]; then
+            echo "TRIPWIRE FAILED: missing -v threshold exited $rc, want 2 (gate must fail closed)" >&2
+            exit 1
+          fi
+          echo "tripwire OK: threshold 101 exits 1, empty profile exits 2, missing threshold exits 2"
