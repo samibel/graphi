@@ -8,7 +8,7 @@ graphi indexes a repository once into a local code graph -- symbols as nodes, ca
 
 ## Tech stack
 
-- Language / runtime: Go 1.26.10 (module `github.com/samibel/graphi`; `go.work` pins the workspace). Default binary is CGO-free (enforced in CI by `cgoconformance.yml`).
+- Language / runtime: Go 1.26.11 (module `github.com/samibel/graphi`; `go.work` pins the workspace). Default binary is CGO-free (enforced in CI by `cgoconformance.yml`).
 - Framework: none for HTTP -- raw `net/http` in `surfaces/http/`. Parsing via tree-sitter (`go-sitter-forest`, `gotreesitter`).
 - Database: SQLite via `modernc.org/sqlite` (pure Go) -- the on-disk code-graph store.
 - Web client: React 19 + Vite + Sigma.js in `web/` (vitest + eslint).
@@ -17,12 +17,15 @@ graphi indexes a repository once into a local code graph -- symbols as nodes, ca
 ## Commands
 
 ```bash
-# install deps (Go toolchain 1.26.10 auto-downloads if needed)
+# install deps (Go toolchain 1.26.11 auto-downloads if needed)
 go mod download
 # build -- verified green 2026-12-01 at f43c7728
 go build ./...
 # test (full suite; testgate.yml runs this strict all-green in CI under CGO_ENABLED=0)
 CGO_ENABLED=0 go test ./...
+# line coverage (line-coverage.yml gate; threshold + domain set live in the workflow env)
+CGO_ENABLED=0 go test ./... -coverprofile=coverage.out
+awk -v threshold=77 -f scripts/line-coverage-gate.awk coverage.out
 # lint equivalents (lint.yml): gofmt no-drift gate, vet, race
 gofmt -l .
 go vet ./...
@@ -64,5 +67,5 @@ npm run lint       # eslint + generated-contract type check
 
 - The SQLite graph store is rebuilt by `graphi index`. Answers go stale when the working tree changes after ingest -- re-index (or rely on the watcher) before trusting an edge.
 - Six catalogued engine limits live in `docs/known-defects.md` (LINK-002, LINK-003, PARITY-004, LINK-004, PYTHONFANOUT-001, PYTHONORDER-001); they affect `callers`, `callees`, `impact`, `neighborhood`, `agent_brief`, `related_files`, `search`, and `search_hybrid` outputs. Check it before trusting an edge on affected shapes.
-- No line-coverage threshold is configured today (capability coverage only) -- do not read a green build as a coverage claim (filed as #224 at handover).
+- Line coverage is gated by `line-coverage.yml`: domain packages (`core/`, `engine/`) must stay at or above the committed `DOMAIN_THRESHOLD` (77% ratchet; 2026-12-01 CI baseline 78.0%, target 80% per #224). The gate job re-runs the full suite with `-coverprofile`, so a PR pays the test cost twice.
 - Local-first zero-egress is a hard product guarantee (`SECURITY.md`); the only network crossing is install/update via GitHub Releases. Do not add egress without a decision record.

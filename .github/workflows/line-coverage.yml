@@ -1,0 +1,92 @@
+# GH-224: line-coverage reporting with a committed domain-logic threshold.
+#
+# The 2026-12-01 handover found a strong test surface -- 728 _test.go files,
+# the strict all-green test-gate, the -race run in lint.yml, and the
+# capability coverage-matrix gate -- but no line-coverage number anywhere.
+# Capability coverage proves docs and registries stay in lockstep; it does
+# not prove domain logic is exercised. This workflow adds the measurement.
+#
+# One profile (`go test ./... -coverprofile=coverage.out`, the ticket's
+# command verbatim) yields two statement-weighted numbers:
+#   total   -- every statement in the module, reported for orientation only
+#   domain  -- statements under core/ and engine/ (domain core + analysis
+#              modules per AGENTS.md). internal/ is guards + infrastructure,
+#              surfaces/ is transports, cmd/ is thin entrypoints; those stay
+#              outside the gate on purpose.
+#
+# The gate fails when domain coverage drops below DOMAIN_THRESHOLD. The
+# threshold lives here so raising it is a reviewed diff, and the numbers are
+# appended to the run summary on every PR. The suite runs a second time here
+# (test-gate already ran it) so the two instruments stay independent --
+# testgate's strict-JSON contract is untouched.
+#
+# DEVIATION (documented per #224 AC-2): the ticket targets 80%, but the
+# measured domain baseline on 2026-12-01 (origin/main e68f0430) is 78.0% on
+# the Linux CI runner (25531/32737 statements; macOS local: 78.1%). The
+# committed threshold is therefore 77 -- a whole-number ratchet below the CI
+# floor: it blocks regression from day one without retro-blocking every PR,
+# and the ~1pt slack absorbs platform deltas between dev machines and CI.
+# Raise it toward 80 as domain tests land; lowering it needs a deviation
+# note in the PR that does so.
+#
+# tripwire -- a gate nobody has seen fail is not known to work (precedent:
+# coverage-matrix.yml, privacy-audit.yml). On the SAME profile: an impossible
+# threshold (101) must exit 1, and an empty profile must exit 2. A gate that
+# stays green on either is decoration and fails this job.
+name: line-coverage
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  line-coverage:
+    name: line-coverage
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
+      LC_ALL: C
+      DOMAIN_THRESHOLD: "77"
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          # seamready's release-line evidence resolves historical declared tags.
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: download Go modules
+        run: go mod download
+
+      - name: run suite with coverage profile
+        run: go test ./... -coverprofile=coverage.out
+
+      - name: line-coverage gate (domain-logic threshold)
+        run: |
+          set -euo pipefail
+          awk -v threshold="$DOMAIN_THRESHOLD" -f scripts/line-coverage-gate.awk coverage.out | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The gate must be SEEN to fail on this commit's profile: threshold 101
+      # is unreachable (coverage never exceeds 100), so exit 1 is mandatory;
+      # an empty profile must exit 2. The awk calls sit in `|| rc=$?` so a
+      # non-zero exit is data here, not a step failure.
+      - name: tripwire (gate must bite)
+        run: |
+          set -euo pipefail
+          rc=0
+          awk -v threshold=101 -f scripts/line-coverage-gate.awk coverage.out > /dev/null || rc=$?
+          if [ "$rc" -ne 1 ]; then
+            echo "TRIPWIRE FAILED: threshold 101 exited $rc, want 1" >&2
+            exit 1
+          fi
+          printf 'mode: set\n' > "$RUNNER_TEMP/empty.out"
+          rc=0
+          awk -v threshold=80 -f scripts/line-coverage-gate.awk "$RUNNER_TEMP/empty.out" > /dev/null 2>&1 || rc=$?
+          if [ "$rc" -ne 2 ]; then
+            echo "TRIPWIRE FAILED: empty profile exited $rc, want 2" >&2
+            exit 1
+          fi
+          echo "tripwire OK: threshold 101 exits 1, empty profile exits 2"

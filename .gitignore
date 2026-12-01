@@ -54,6 +54,10 @@ Thumbs.db
 /docs/release-scorecard.json
 /docs/release-scorecard.md
 
+# Line-coverage profile from `go test ./... -coverprofile=coverage.out`
+# (line-coverage.yml runs it in CI; local runs follow the same command).
+coverage.out
+
 # graphi's own index artifacts. `graphi rebuild`/`index` drops these beside the
 # tree it indexes, so running the tool over a checked-in fixture leaves them in
 # the working tree. Two of them (corpus/fixtures/hero-c-cpp/ingest-meta.db and
