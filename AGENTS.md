@@ -8,7 +8,7 @@ graphi indexes a repository once into a local code graph -- symbols as nodes, ca
 
 ## Tech stack
 
-- Language / runtime: Go 1.26.10 (module `github.com/samibel/graphi`; `go.work` pins the workspace). Default binary is CGO-free (enforced in CI by `cgoconformance.yml`).
+- Language / runtime: Go 1.26.11 (module `github.com/samibel/graphi`; `go.work` pins the workspace). Default binary is CGO-free (enforced in CI by `cgoconformance.yml`).
 - Framework: none for HTTP -- raw `net/http` in `surfaces/http/`. Parsing via tree-sitter (`go-sitter-forest`, `gotreesitter`).
 - Database: SQLite via `modernc.org/sqlite` (pure Go) -- the on-disk code-graph store.
 - Web client: React 19 + Vite + Sigma.js in `web/` (vitest + eslint).
@@ -17,7 +17,7 @@ graphi indexes a repository once into a local code graph -- symbols as nodes, ca
 ## Commands
 
 ```bash
-# install deps (Go toolchain 1.26.10 auto-downloads if needed)
+# install deps (Go toolchain 1.26.11 auto-downloads if needed)
 go mod download
 # build -- verified green 2026-12-01 at f43c7728
 go build ./...

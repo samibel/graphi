@@ -26,6 +26,15 @@ file:
 
 ## [Unreleased]
 
+### Changed
+
+- **The Go toolchain floor is now go1.26.11** (`go.mod`, `go.work`, and the GitHub
+  Action's pinned `go-version`), raised for GO-2026-6859, a reachable
+  standard-library vulnerability in `net/http` (HTTP/1 server crash via a
+  MaxBytesReader header race) that govulncheck reported against go1.26.10. It
+  binds anyone building graphi from source; no operation, wire name, request
+  schema, or error code moves.
+
 ### Fixed
 
 - **`graphi-shunt` plugin version raised to 0.1.1 so installed copies update.**
