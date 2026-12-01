@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const minimumSecureGoPatch = "1.26.10"
+const minimumSecureGoPatch = "1.26.11"
 
 // TestEveryWorkflowActionIsSHAPinned applies the release-DAG's immutable-action
 // policy to the complete repository. A workflow with a write-capable token is
@@ -152,7 +152,10 @@ func TestDependencySecurityWorkflowPinsAllThreeGates(t *testing.T) {
 }
 
 // TestGoDirectiveStaysAboveKnownCVEs locks the minimum patched Go toolchain
-// used by every setup-go step through go-version-file. Go 1.26.10 fixes
+// used by every setup-go step through go-version-file. Go 1.26.11 fixes
+// GO-2026-6859 (net/http MaxBytesReader header race, an HTTP/1 server crash
+// reachable from graphi's loopback HTTP and daemon surfaces per govulncheck).
+// Go 1.26.10 fixes
 // GO-2026-6809 (crypto/x509); Go 1.26.9 fixes GO-2026-6603, GO-2026-6605,
 // GO-2026-6609, GO-2026-6610, GO-2026-6611, GO-2026-6612 and GO-2026-6617
 // (net/http), GO-2026-6608 (net/textproto), GO-2026-6607 (crypto/tls) and
