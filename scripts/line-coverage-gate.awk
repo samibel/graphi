@@ -7,13 +7,25 @@
 # Exit codes (asserted by the tripwire step in line-coverage.yml):
 #   0 -- domain coverage is at or above -v threshold=<percent>
 #   1 -- domain coverage is below the threshold
-#   2 -- the profile is empty or holds no domain statements (measurement
-#        error, never a pass)
+#   2 -- the profile is empty, holds no domain statements, or no usable
+#        -v threshold was passed (measurement error, never a pass)
 #
 # Comparisons use != 0 rather than > 0 on purpose: coverage counts are
 # non-negative, and the ApexYard bash gate that protects the ops fork reads
 # a literal ">" in command text as a redirection, so the ">"-free form keeps
 # this script runnable from a guarded session verbatim.
+
+# Fail closed on a missing or non-positive threshold: without this guard an
+# unset -v threshold reads as numeric 0 and every profile would pass (#233).
+# awk runs END even after exit in BEGIN, so END re-checks the flag to keep
+# the failure single-voiced and the exit code pinned at 2.
+BEGIN {
+  if (threshold + 0 <= 0) {
+    print "ERROR: pass a positive threshold via -v threshold=<percent>"
+    bad = 1
+    exit 2
+  }
+}
 NR == 1 { next }
 {
   split($1, a, ":"); path = a[1]
@@ -24,6 +36,7 @@ NR == 1 { next }
   }
 }
 END {
+  if (bad) exit 2
   if (total == 0 || dom_total == 0) { print "ERROR: empty profile"; exit 2 }
   tp = 100 * cov / total; dp = 100 * dom_cov / dom_total
   printf "total  %.1f%% (%d/%d statements)\n", tp, cov, total
