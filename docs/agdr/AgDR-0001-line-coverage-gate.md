@@ -37,7 +37,12 @@ Chosen: **dedicated `line-coverage.yml` workflow + statement-weighted gate over 
 - The threshold only moves by reviewed diff; lowering it requires a deviation note in the PR that does so.
 - After merge, `line-coverage` must be added to the required status checks on `main` -- the check cannot be required before the workflow exists on the default branch.
 
+## Addendum (2026-12-01, same day)
+
+The first CI run measured the Linux domain number: 78.0% (25531/32737) -- 31 covered statements fewer than the macOS baseline (78.1%), a platform delta in test behavior, not a code change. A 78 threshold therefore fails on CI by 0.001pt. `DOMAIN_THRESHOLD` is committed as 77: a whole-number ratchet below the CI floor, ~1pt of platform slack, still blocking regression and still targeting 80.
+
 ## Artifacts
 
 - Ticket: https://github.com/samibel/graphi/issues/224
 - Baseline evidence: this branch's PR body (commands + numbers)
+- First CI failure (threshold 78 vs Linux 78.0%): run 46692199283

@@ -25,7 +25,7 @@ go build ./...
 CGO_ENABLED=0 go test ./...
 # line coverage (line-coverage.yml gate; threshold + domain set live in the workflow env)
 CGO_ENABLED=0 go test ./... -coverprofile=coverage.out
-awk -v threshold=78 -f scripts/line-coverage-gate.awk coverage.out
+awk -v threshold=77 -f scripts/line-coverage-gate.awk coverage.out
 # lint equivalents (lint.yml): gofmt no-drift gate, vet, race
 gofmt -l .
 go vet ./...
@@ -67,5 +67,5 @@ npm run lint       # eslint + generated-contract type check
 
 - The SQLite graph store is rebuilt by `graphi index`. Answers go stale when the working tree changes after ingest -- re-index (or rely on the watcher) before trusting an edge.
 - Six catalogued engine limits live in `docs/known-defects.md` (LINK-002, LINK-003, PARITY-004, LINK-004, PYTHONFANOUT-001, PYTHONORDER-001); they affect `callers`, `callees`, `impact`, `neighborhood`, `agent_brief`, `related_files`, `search`, and `search_hybrid` outputs. Check it before trusting an edge on affected shapes.
-- Line coverage is gated by `line-coverage.yml`: domain packages (`core/`, `engine/`) must stay at or above the committed `DOMAIN_THRESHOLD` (78% ratchet; 2026-12-01 baseline 78.1%, target 80% per #224). The gate job re-runs the full suite with `-coverprofile`, so a PR pays the test cost twice.
+- Line coverage is gated by `line-coverage.yml`: domain packages (`core/`, `engine/`) must stay at or above the committed `DOMAIN_THRESHOLD` (77% ratchet; 2026-12-01 CI baseline 78.0%, target 80% per #224). The gate job re-runs the full suite with `-coverprofile`, so a PR pays the test cost twice.
 - Local-first zero-egress is a hard product guarantee (`SECURITY.md`); the only network crossing is install/update via GitHub Releases. Do not add egress without a decision record.
