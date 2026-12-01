@@ -45,7 +45,7 @@ npm run lint       # eslint + generated-contract type check
 - `internal/` -- guards + infrastructure: `layerguard`, `testgate`, `coverage`, `ingestlock`, `parity`, ...
 - `surfaces/` -- transports: `cli`, `mcp`, `http` (+ SSE + `webui`), `daemon`, `client`, `forge`, `gitlog`, `guard`
 - `web/` -- React 19 + Sigma.js SPA (graph viz), consumes only the `surfaces/http` contract
-- `extensions/` -- `claude-plugin`, `vscode`, `github-action`, `example-analyzer`
+- `extensions/` -- `claude-plugin`, `vscode`, `github-action`, plus the bundled example extension
 - `corpus/` -- hero fixtures across 15 languages for eval/parity
 - `docs/` -- `adr/`, `decisions/`, `ledger/`, `eval/`, `tutorial/`, `coverage-matrix.*`, `known-defects.md`
 - `packaging/` -- `homebrew/`, `scoop/`; `install.sh` / `install.ps1` at repo root
