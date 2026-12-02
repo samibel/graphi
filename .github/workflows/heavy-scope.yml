@@ -2,22 +2,35 @@
 #
 # Called by the heavy workflows (test-gate, line-coverage, cgo-conformance,
 # lint, release) to decide whether a pull request's diff can move the Go
-# suite at all. Output `heavy` is 'true' unless EVERY changed file is inert:
+# suite at all. Output `heavy` is 'true' unless EVERY changed file is inert.
 #
-#   docs/**            — except docs/coverage-matrix.{yaml,md}: the suite's
-#                        internal/coverage tests read those files
-#   root-level *.md    — except readme.md: its claims are tripwire-tested by
-#                        internal/coverage tests inside the suite
-#   LICENSE
+# A file is INERT only when it cannot change what the suite measures:
 #
-# Everything else — code, corpus fixtures, web, scripts, .github itself — is
-# heavy. Push events always run heavy: the filter exists for PR noise, never
-# for the main line.
+#   docs/**          — and only when no Go file in the repo mentions the
+#                      file's basename. Suite tests and suite-run product
+#                      code read checked-in docs directly:
+#                      internal/importfanout's ratchet re-pins
+#                      docs/rc/ax16-import-fanout-ceiling.json,
+#                      internal/seamready resolves docs/rc/seam-readiness.yaml
+#                      via declaration.go, cmd/graphi and internal/release
+#                      tests reference LICENSE. Asking the code directly
+#                      (grep over *.go) cannot drift; the static exception
+#                      list this replaced missed exactly those files (Rex
+#                      review, PR #237 round 1).
+#   root-level *.md  — same basename rule (readme.md's claims are
+#                      tripwire-tested, so readme.md is always heavy).
+#   LICENSE          — same basename rule (provenance tests mention it).
 #
-# FAIL-CLOSED both ways: a diff that cannot be computed reports heavy=true
-# here, and callers gate on `needs.changes.result != 'success' || heavy ==
-# 'true'` so a broken filter job runs the full board instead of waving a PR
-# through with skipped checks.
+# Everything else — code, corpus fixtures, web, scripts, .github itself,
+# root-level non-markdown (go.mod, go.work, install.sh, ...) — is heavy.
+# Push events always run heavy: the filter exists for PR noise, never for
+# the main line.
+#
+# FAIL-CLOSED in every direction: a diff that cannot be computed reports
+# heavy=true here; a basename check that errors (grep rc>1) reports heavy;
+# and callers gate on `needs.changes.result != 'success' || heavy == 'true'`
+# so a broken filter job runs the full board instead of waving a PR through
+# with skipped checks.
 name: heavy-scope
 
 on:
@@ -49,20 +62,36 @@ jobs:
             echo "heavy=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
+          # mentions_in_go <path>: rc 0 when any Go file (test or suite-run
+          # product code) mentions the basename, rc 1 when none does. A grep
+          # error (rc>1) is handled by the caller as heavy (fail-closed).
+          mentions_in_go() {
+            local base
+            base=$(basename -- "$1")
+            grep -rFq --include='*.go' --exclude-dir=node_modules -- "$base" . 2>/dev/null
+          }
+
           heavy=false
           while IFS= read -r f; do
             [ -n "$f" ] || continue
             case "$f" in
-              docs/coverage-matrix.yaml|docs/coverage-matrix.md)
-                heavy=true; break ;;
               docs/*)
-                : ;; # docs-only changes cannot move the Go suite
+                grc=0
+                mentions_in_go "$f" || grc=$?
+                if [ "$grc" -ne 1 ]; then
+                  # A Go file mentions it (rc 0), or the check itself failed
+                  # (rc>1): not provably inert.
+                  heavy=true; break
+                fi ;;
               */*)
                 heavy=true; break ;; # any other subdirectory: code, corpus, web, scripts, .github, ...
-              readme.md|LICENSE)
-                heavy=true; break ;; # readme claims are tripwire-tested inside the suite
-              *.md)
-                : ;; # other root-level markdown is inert
+              *.md|LICENSE)
+                grc=0
+                mentions_in_go "$f" || grc=$?
+                if [ "$grc" -ne 1 ]; then
+                  heavy=true; break
+                fi ;;
               *)
                 heavy=true; break ;; # root-level non-markdown: go.mod, go.work, install.sh, ...
             esac
