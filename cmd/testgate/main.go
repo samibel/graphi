@@ -8,11 +8,20 @@
 //	go run ./cmd/testgate
 //	go run ./cmd/testgate -json
 //	go run ./cmd/testgate -target ./internal/example
+//	go run ./cmd/testgate -exclude-file ci/pr-suite-excludes.txt
 //	go run ./cmd/testgate -stdin -producer-exit-code 0 < go-test-events.json
 //
 // Direct mode is recommended because testgate captures stdout, stderr, and the
 // go test exit status itself. Stdin mode requires the producer's recorded exit
 // code explicitly; a plain shell pipeline cannot safely communicate it.
+//
+// -exclude-file names a file with one first-party package path per line ('#'
+// comments and blank lines ignored). During ./... discovery a listed package
+// and every package below it are left out of the run (GH-236: heavy harness
+// packages that keep their own dedicated or nightly gates no longer ride the
+// per-PR suite). The flag is valid only with ./... discovery — combining it
+// with -stdin or an explicit -target is rejected, because an exclusion that
+// silently does not apply is worse than none.
 //
 // Exit codes are the four verdicts, not a boolean (SW-250):
 //
@@ -53,6 +62,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	readStdin := fs.Bool("stdin", false, "read a go test -json stream from stdin instead of running go test")
 	target := fs.String("target", "./...", "test target when running go test")
+	excludeFile := fs.String("exclude-file", "", "file of package paths excluded from ./... discovery (one per line, '#' comments; GH-236)")
 	timeout := fs.Duration("timeout", 15*time.Minute, "overall timeout when running go test")
 	producerExitCode := fs.Int("producer-exit-code", -1, "recorded producer exit code (required with -stdin)")
 	emitJSON := fs.Bool("json", false, "write the machine-readable verdict to stdout and the human prose to stderr")
@@ -66,6 +76,20 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if *timeout <= 0 {
 		fmt.Fprintln(stderr, "testgate: timeout must be greater than zero")
 		return 2
+	}
+	if *excludeFile != "" && (*readStdin || *target != "./...") {
+		fmt.Fprintln(stderr, "testgate: -exclude-file applies to ./... discovery only; it cannot be combined with -stdin or an explicit -target")
+		return 2
+	}
+
+	var excludes []string
+	if *excludeFile != "" {
+		var err error
+		excludes, err = readExcludes(*excludeFile)
+		if err != nil {
+			fmt.Fprintf(stderr, "testgate: %v\n", err)
+			return 2
+		}
 	}
 
 	var stream []byte
@@ -94,7 +118,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		targets := []string{*target}
 		if *target == "./..." {
 			var err error
-			targets, err = discoverFirstPartyTargets(ctx, env)
+			targets, err = discoverFirstPartyTargets(ctx, env, excludes)
 			if err != nil {
 				fmt.Fprintf(stderr, "testgate: discover first-party packages: %v\n", err)
 				return 2
@@ -160,8 +184,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // preceding npm install from turning vendored Go snippets/tests inside
 // node_modules into executable CI code. go list only inspects package metadata;
 // the returned explicit import paths are what go test is allowed to execute.
-func discoverFirstPartyTargets(ctx context.Context, env []string) ([]string, error) {
-	return discoverFirstPartyTargetsWithRunner(ctx, env, runGoList)
+// Packages matching the excludes list (exact path or any package below it) are
+// dropped from the discovered set (GH-236).
+func discoverFirstPartyTargets(ctx context.Context, env []string, excludes []string) ([]string, error) {
+	return discoverFirstPartyTargetsWithRunner(ctx, env, runGoList, excludes)
 }
 
 type goListRunner func(context.Context, []string) (stdout, stderr []byte, err error)
@@ -176,7 +202,7 @@ func runGoList(ctx context.Context, env []string) ([]byte, []byte, error) {
 	return stdout.Bytes(), stderr.Bytes(), err
 }
 
-func discoverFirstPartyTargetsWithRunner(ctx context.Context, env []string, runner goListRunner) ([]string, error) {
+func discoverFirstPartyTargetsWithRunner(ctx context.Context, env []string, runner goListRunner, excludes []string) ([]string, error) {
 	out, stderr, err := runner(ctx, env)
 	if err != nil {
 		detail := strings.TrimSpace(string(stderr))
@@ -187,10 +213,44 @@ func discoverFirstPartyTargetsWithRunner(ctx context.Context, env []string, runn
 	}
 	// A successful go command may emit module-download diagnostics on stderr.
 	// They are not package paths and must never enter the strict test target set.
-	return filterFirstPartyTargets(strings.Fields(string(out)))
+	return filterFirstPartyTargets(strings.Fields(string(out)), excludes)
 }
 
-func filterFirstPartyTargets(targets []string) ([]string, error) {
+// readExcludes parses an -exclude-file: one package path per line, '#' comment
+// lines and blank lines ignored. An unreadable file is an error, never an
+// empty exclusion set — a gate that cannot read its own scope must not guess.
+func readExcludes(path string) ([]string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read exclude file %s: %w", path, err)
+	}
+	var excludes []string
+	for n, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.ContainsAny(line, " \t") {
+			return nil, fmt.Errorf("exclude file %s line %d: %q is not a single package path", path, n+1, line)
+		}
+		excludes = append(excludes, line)
+	}
+	return excludes, nil
+}
+
+// excluded reports whether target is named by an exclusion — either exactly or
+// as a package below a named one. Exact-or-child matching keeps a listed path
+// from swallowing a sibling that merely shares its string prefix.
+func excluded(target string, excludes []string) bool {
+	for _, ex := range excludes {
+		if target == ex || strings.HasPrefix(target, ex+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func filterFirstPartyTargets(targets []string, excludes []string) ([]string, error) {
 	filtered := make([]string, 0, len(targets))
 	for _, target := range targets {
 		dependencyTree := false
@@ -200,7 +260,7 @@ func filterFirstPartyTargets(targets []string) ([]string, error) {
 				break
 			}
 		}
-		if !dependencyTree {
+		if !dependencyTree && !excluded(target, excludes) {
 			filtered = append(filtered, target)
 		}
 	}

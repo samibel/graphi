@@ -6,7 +6,7 @@
 //
 // Usage:
 //
-//	go run ./cmd/cgoconformance [-target ./cmd/graphi/] [-test-target ./...] [-cgo 0]
+//	go run ./cmd/cgoconformance [-target ./cmd/graphi/] [-test-target ./...] [-cgo 0] [-skip-tests]
 //
 // Exit code is 0 on PASS and 1 on FAIL; a JSON named-check record is printed on
 // stdout.
@@ -26,6 +26,7 @@ import (
 func main() {
 	target := flag.String("target", cgoconformance.DefaultBuildTarget, "default-graph build target")
 	testTarget := flag.String("test-target", "./...", "test selector run under CGO_ENABLED=0")
+	skipTests := flag.Bool("skip-tests", false, "skip the embedded default-suite leg (the standalone test-gate check owns the suite on PRs, GH-236); build-layer assertions still run")
 	cgo := flag.String("cgo", "0", "enforced CGO_ENABLED value")
 	timeout := flag.Duration("timeout", 10*time.Minute, "overall gate timeout")
 	flag.Parse()
@@ -36,6 +37,7 @@ func main() {
 	res := cgoconformance.Run(ctx, cgoconformance.GateConfig{
 		Target:     *target,
 		TestTarget: *testTarget,
+		SkipTests:  *skipTests,
 		CGOEnabled: *cgo,
 		Stdout:     os.Stdout,
 	})

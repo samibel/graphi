@@ -55,7 +55,8 @@
 # DELIBERATELY a separate workflow (like corpus.yml): it clones public
 # repositories, so it needs the network and never joins the zero-egress
 # canary posture. Scheduled weekly + manual dispatch; not a PR gate — the
-# hero suite's PR gate is cmd/eval/hero_test.go inside testgate.
+# hero suite's PR gate is cmd/eval/hero_test.go, which since GH-236 runs in
+# eval.yml (cmd/eval left the scoped per-PR suite).
 name: eval-full
 
 on:

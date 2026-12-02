@@ -1,0 +1,37 @@
+# GH-236 — harness packages excluded from the per-PR suite runs
+# (test-gate, line-coverage, go test -race). Matching is exact-or-child:
+# a listed path excludes itself and every package below it; a sibling that
+# merely shares a string prefix (internal/evalreport vs internal/eval) is
+# never excluded. Semantics live in cmd/testgate's excluded() and in
+# scripts/pr-suite-packages.sh — change both together.
+#
+# Each entry names where the package IS still gated. Owner directive
+# 2026-12-02: the CLI does not need these long harness runs on every PR —
+# relocation, not deletion. Test-content review is a follow-up ticket.
+# Timings below: 2026-12-01 CI, suite / race.
+
+# Release-evidence harness (254s / 796s). The code paths still execute per PR
+# via cmd/release in release.yml + privacy-audit.yml; broad-tagged tests via
+# graphi-broad.yml; full unit tests: harness-nightly.yml.
+github.com/samibel/graphi/internal/release
+
+# Audit/isolation rigs (191s / 768s). The netns tripwire stays per PR in
+# privacy-audit.yml; broad-tagged tests in graphi-broad.yml; the remaining
+# unit tests: harness-nightly.yml.
+github.com/samibel/graphi/internal/audit
+
+# Bench harness self-tests (101s / 306s). The per-PR budget gates (bench.yml,
+# release-gate's bench-budget leg) are untouched; package tests:
+# harness-nightly.yml + bench-nightly.yml.
+github.com/samibel/graphi/internal/bench
+
+# Eval harness (40s / 379s incl. cmd/eval). internal/eval already runs
+# unfiltered per PR in eval.yml; cmd/eval's hero tests moved to eval.yml in
+# GH-236 (the recorded PR-gate invariant from eval-full.yml).
+github.com/samibel/graphi/internal/eval
+github.com/samibel/graphi/cmd/eval
+
+# Parity/conformance matrix (75s / 556s). Still runs unfiltered per PR in
+# executor-rollback.yml — the recorded premise of jvm-groundtruth.yml's
+# nightly split.
+github.com/samibel/graphi/engine/conformance

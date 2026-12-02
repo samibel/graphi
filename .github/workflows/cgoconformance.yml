@@ -9,12 +9,16 @@
 #   gate       — the named check "cgo-free-conformance" via cmd/cgoconformance,
 #                which builds the default binary, asserts static linkage with
 #                zero dynamic C deps, scans the default import graph for any
-#                cgo-requiring package (naming the offender), explicitly excludes
-#                the opt-in graphi-broad flavor, and runs the default test suite
-#                under CGO_ENABLED=0.
+#                cgo-requiring package (naming the offender), and explicitly
+#                excludes the opt-in graphi-broad flavor.
 #
 # The opt-in graphi-broad CGO flavor is deliberately never built here: it has its
 # own separate conformance track and must not affect this gate's verdict.
+#
+# GH-236: the gate runs with -skip-tests — its embedded full-suite leg was the
+# third duplicate of the strict all-green suite on every PR (test-gate owns
+# that verdict under the same CGO_ENABLED=0). Every build-layer assertion
+# above is unchanged; only the duplicate test execution is gone.
 name: cgo-conformance
 
 on:
@@ -23,8 +27,15 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    name: heavy-scope detection
+    uses: ./.github/workflows/heavy-scope.yml
+
   cgo-free-conformance:
     name: cgo-free-conformance
+    needs: changes
+    # Fail closed: run unless the filter positively reported an inert diff.
+    if: ${{ needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -52,20 +63,15 @@ jobs:
         run: go test ./core/parse/ -run 'TestAssertPureGoDefaults'
 
       - name: cgo-free-conformance (named check)
-        # SW-265: the gate's own default is 10 minutes for EVERYTHING it does,
-        # including the full `go test ./...` it runs last, and the suite has grown
-        # past it. Evidence rather than a guess: this same job took 10m57s and
-        # passed on PR #197 (SW-264) — already at the edge — and hit the 600s
-        # ceiling exactly on the next story. The local suite measures 306s wall
-        # clock at 133 packages (0 failures), and a runner with fewer cores is
-        # comfortably past 600s. The three heaviest packages are internal/release
-        # (247s), internal/audit (221s) and internal/bench (121s); none of them
-        # is touched by the story that tipped it, so this is accumulated growth,
-        # not a regression to chase.
-        #
-        # This is a WALL-CLOCK budget, not a correctness gate: raising it weakens
-        # no assertion. Every check this job makes — static linkage, the cgo
-        # import scan, the graphi-broad exclusion and the full suite — still has
-        # to pass. 20m is ~2x the observed CI edge; if it is ever hit again the
-        # answer is to look at what got slower, not to raise it reflexively.
-        run: go run ./cmd/cgoconformance -target ./cmd/graphi/ -test-target ./... -cgo 0 -timeout 20m
+        # GH-236: -skip-tests drops the embedded `go test ./...` leg — the
+        # strict all-green suite under the same CGO_ENABLED=0 already runs in
+        # the standalone test-gate check, so the leg was a duplicate ~10-minute
+        # execution (the suite outgrew the gate's 10m default on PR #197 and
+        # hit the 600s ceiling again on the next story; the three heaviest
+        # packages were internal/release 247s, internal/audit 221s and
+        # internal/bench 121s — all now scoped out of the PR suite entirely).
+        # What remains here is the build-layer conformance this gate exists
+        # for: static linkage, the cgo import scan, the forest-unreachability
+        # scan and the graphi-broad exclusion — seconds on a warm cache. The
+        # 20m timeout stays as headroom for manual runs with the suite leg.
+        run: go run ./cmd/cgoconformance -target ./cmd/graphi/ -cgo 0 -skip-tests -timeout 20m

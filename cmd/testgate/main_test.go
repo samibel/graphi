@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -21,6 +22,7 @@ func TestDiscoverFirstPartyTargetsIgnoresSuccessfulStderr(t *testing.T) {
 		func(context.Context, []string) ([]byte, []byte, error) {
 			return []byte(want[0] + "\n"), []byte("go: downloading example.invalid/module v1.0.0\n"), nil
 		},
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -37,6 +39,7 @@ func TestDiscoverFirstPartyTargetsReportsFailedStderr(t *testing.T) {
 		func(context.Context, []string) ([]byte, []byte, error) {
 			return nil, []byte("module resolution failed\n"), errors.New("exit status 1")
 		},
+		nil,
 	)
 	if err == nil || !strings.Contains(err.Error(), "module resolution failed") {
 		t.Fatalf("error = %v, want failed go-list stderr", err)
@@ -49,7 +52,7 @@ func TestFilterFirstPartyTargetsExcludesNodeModulesWithoutLosingAutoDiscovery(t 
 		"github.com/samibel/graphi/extensions/vscode/node_modules/flatted/golang/pkg/flatted",
 		"github.com/samibel/graphi/newmodule/pkg",
 		"github.com/samibel/graphi/web/node_modules/flatted/golang/pkg/flatted",
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +66,79 @@ func TestFilterFirstPartyTargetsExcludesNodeModulesWithoutLosingAutoDiscovery(t 
 }
 
 func TestFilterFirstPartyTargetsFailsWhenOnlyDependencyTreesRemain(t *testing.T) {
-	if _, err := filterFirstPartyTargets([]string{"example/node_modules/foreign"}); err == nil {
+	if _, err := filterFirstPartyTargets([]string{"example/node_modules/foreign"}, nil); err == nil {
 		t.Fatal("dependency-only discovery must fail closed")
+	}
+}
+
+// GH-236: an exclusion drops the named package AND every package below it,
+// but never a sibling that merely shares the string prefix.
+func TestFilterFirstPartyTargetsAppliesExcludesExactlyOrBelow(t *testing.T) {
+	got, err := filterFirstPartyTargets([]string{
+		"github.com/samibel/graphi/internal/eval",
+		"github.com/samibel/graphi/internal/eval/retrieval",
+		"github.com/samibel/graphi/internal/evalreport",
+		"github.com/samibel/graphi/cmd/graphi",
+	}, []string{"github.com/samibel/graphi/internal/eval"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"github.com/samibel/graphi/internal/evalreport",
+		"github.com/samibel/graphi/cmd/graphi",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("targets = %v, want %v", got, want)
+	}
+}
+
+func TestReadExcludesParsesCommentsAndRejectsMalformedLines(t *testing.T) {
+	dir := t.TempDir()
+	good := dir + "/excludes.txt"
+	if err := os.WriteFile(good, []byte("# comment\n\ngithub.com/samibel/graphi/internal/bench\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readExcludes(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"github.com/samibel/graphi/internal/bench"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("excludes = %v, want %v", got, want)
+	}
+
+	bad := dir + "/bad.txt"
+	if err := os.WriteFile(bad, []byte("two words\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readExcludes(bad); err == nil {
+		t.Fatal("a line that is not a single package path must fail closed")
+	}
+	if _, err := readExcludes(dir + "/missing.txt"); err == nil {
+		t.Fatal("an unreadable exclude file must fail closed, not read as an empty set")
+	}
+}
+
+func TestRun_ExcludeFileRejectedOutsideDiscovery(t *testing.T) {
+	for _, args := range [][]string{
+		{"-stdin", "-producer-exit-code", "0", "-exclude-file", "x.txt"},
+		{"-target", "./cmd/graphi", "-exclude-file", "x.txt"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, strings.NewReader(""), &stdout, &stderr); code != 2 {
+			t.Fatalf("args %v: code = %d, want 2 (stderr=%q)", args, code, stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "-exclude-file") {
+			t.Fatalf("args %v: rejection did not name the flag: %q", args, stderr.String())
+		}
+	}
+}
+
+func TestRun_MissingExcludeFileFailsClosed(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"-exclude-file", "definitely-not-here.txt"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 2 || !strings.Contains(stderr.String(), "exclude file") {
+		t.Fatalf("missing exclude file must fail closed: code=%d stderr=%q", code, stderr.String())
 	}
 }
 

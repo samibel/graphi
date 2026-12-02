@@ -28,6 +28,14 @@ jobs:
       - name: unit-tests (ratios, claim gate, coverage, drift, determinism)
         run: go test ./internal/eval/...
 
+      # GH-236: cmd/eval left the scoped per-PR suite (.github/
+      # pr-suite-excludes.txt), so its tests — including the hero suite's
+      # recorded PR gate (cmd/eval/hero_test.go, previously inside testgate)
+      # — run here instead. The labs_hero-tagged suite stays exclusive to
+      # static-embedder-cross-arch.yml.
+      - name: unit-tests (cmd/eval incl. hero suite PR gate)
+        run: go test ./cmd/eval/...
+
       - name: token-parity-eval + claim gate (named check)
         run: go run ./cmd/eval -claim-validate > eval-report.json
 

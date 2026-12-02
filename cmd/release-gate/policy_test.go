@@ -262,6 +262,40 @@ func TestPolicy_RequiredGatesMatchDefaultGates(t *testing.T) {
 	}
 }
 
+// GH-236: on the pr context the testgate leg is deferred to the standalone
+// test-gate check. The substitution must keep the required key present (an
+// absent required gate is ERROR), must classify as UNVERIFIED — never PASS —
+// and must leave every other context on the real runner.
+func TestGatesForContext_PRDefersOnlyTestgate(t *testing.T) {
+	pr := gatesForContext(ContextPR)
+	if _, ok := pr["testgate"].(*deferredRunner); !ok {
+		t.Fatalf("pr context: testgate runner = %T, want the deferred runner", pr["testgate"])
+	}
+	if len(pr) != len(DefaultGates()) {
+		t.Fatalf("pr context: %d gates, want the full required set %d", len(pr), len(DefaultGates()))
+	}
+	_, err := pr["testgate"].Run()
+	if got := classifyGate(err); got != StateUnverified {
+		t.Fatalf("deferred testgate classified %s, want UNVERIFIED", got)
+	}
+	if ContextPR.Blocks(StateUnverified) {
+		t.Fatal("UNVERIFIED must not block on the pr context")
+	}
+	for name, runner := range pr {
+		if name == "testgate" {
+			continue
+		}
+		if _, deferred := runner.(*deferredRunner); deferred {
+			t.Fatalf("pr context: gate %q was deferred; only testgate may be", name)
+		}
+	}
+
+	release := gatesForContext(ContextRelease)
+	if _, ok := release["testgate"].(*testgateRunner); !ok {
+		t.Fatalf("release context: testgate runner = %T, want the real testgate runner", release["testgate"])
+	}
+}
+
 // TestPolicy_PublishRefusesUnverifiedAndWritesNothing — AC-4, at the file
 // level. The refusal must not be a verdict downgrade inside a document that
 // still gets written: no file is the only honest artifact for a measurement

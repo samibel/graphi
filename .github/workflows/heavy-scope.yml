@@ -1,0 +1,70 @@
+# GH-236 — shared heavy-scope detection for the per-PR Go jobs.
+#
+# Called by the heavy workflows (test-gate, line-coverage, cgo-conformance,
+# lint, release) to decide whether a pull request's diff can move the Go
+# suite at all. Output `heavy` is 'true' unless EVERY changed file is inert:
+#
+#   docs/**            — except docs/coverage-matrix.{yaml,md}: the suite's
+#                        internal/coverage tests read those files
+#   root-level *.md    — except readme.md: its claims are tripwire-tested by
+#                        internal/coverage tests inside the suite
+#   LICENSE
+#
+# Everything else — code, corpus fixtures, web, scripts, .github itself — is
+# heavy. Push events always run heavy: the filter exists for PR noise, never
+# for the main line.
+#
+# FAIL-CLOSED both ways: a diff that cannot be computed reports heavy=true
+# here, and callers gate on `needs.changes.result != 'success' || heavy ==
+# 'true'` so a broken filter job runs the full board instead of waving a PR
+# through with skipped checks.
+name: heavy-scope
+
+on:
+  workflow_call:
+    outputs:
+      heavy:
+        description: "'true' when the diff can affect the Go suite; 'false' only for inert docs-only PRs"
+        value: ${{ jobs.detect.outputs.heavy }}
+
+jobs:
+  detect:
+    name: heavy-scope detection
+    runs-on: ubuntu-latest
+    outputs:
+      heavy: ${{ steps.scope.outputs.heavy }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+      - id: scope
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "heavy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD"); then
+            echo "::warning::base diff failed; reporting heavy (fail-closed)"
+            echo "heavy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          heavy=false
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            case "$f" in
+              docs/coverage-matrix.yaml|docs/coverage-matrix.md)
+                heavy=true; break ;;
+              docs/*)
+                : ;; # docs-only changes cannot move the Go suite
+              */*)
+                heavy=true; break ;; # any other subdirectory: code, corpus, web, scripts, .github, ...
+              readme.md|LICENSE)
+                heavy=true; break ;; # readme claims are tripwire-tested inside the suite
+              *.md)
+                : ;; # other root-level markdown is inert
+              *)
+                heavy=true; break ;; # root-level non-markdown: go.mod, go.work, install.sh, ...
+            esac
+          done <<< "$changed"
+          echo "heavy=$heavy" >> "$GITHUB_OUTPUT"

@@ -107,6 +107,15 @@ type GateConfig struct {
 	Target string
 	// TestTarget is the test selector run under CGO_ENABLED=0 (default: "./...").
 	TestTarget string
+	// SkipTests drops the embedded default-suite leg (step 5) while keeping
+	// every build-layer assertion: effective-CGO, build, static linkage, the
+	// cgo-import scan and the forest-unreachability scan. CI passes this on
+	// PRs since GH-236 — the strict all-green suite already runs in the
+	// standalone test-gate check, so re-running it here was a duplicate
+	// ~10-minute execution. The release path (release-dag) still runs the
+	// suite through release-gate. SkipTests never weakens a build-layer
+	// assertion and TestOK stays false when the leg is skipped.
+	SkipTests bool
 	// CGOEnabled is the value enforced for build+test+inspect (default: "0").
 	CGOEnabled string
 	// BinaryOut is where the default binary is built for linkage inspection.
@@ -401,13 +410,19 @@ func Run(ctx context.Context, cfg GateConfig) Result {
 	}
 	fmt.Fprintf(cfg.Stdout, "[%s] forest-unreachable scan OK (%s not in default graph)\n", CheckName, ForestModulePath)
 
-	// (5) Default test suite under CGO_ENABLED=0.
-	if out, err := RunTestSuite(ctx, cfg.TestTarget, cfg.CGOEnabled); err != nil {
-		res.Reason = "default test suite failed under CGO_ENABLED=" + cfg.CGOEnabled + ": " + strings.TrimSpace(string(out))
-		return res
+	// (5) Default test suite under CGO_ENABLED=0 — skipped when the caller
+	// delegates the suite to a standalone gate (GH-236). TestOK stays false:
+	// a skipped leg is not a passed leg.
+	if cfg.SkipTests {
+		fmt.Fprintf(cfg.Stdout, "[%s] default test suite SKIPPED (delegated to the standalone test-gate check, GH-236)\n", CheckName)
+	} else {
+		if out, err := RunTestSuite(ctx, cfg.TestTarget, cfg.CGOEnabled); err != nil {
+			res.Reason = "default test suite failed under CGO_ENABLED=" + cfg.CGOEnabled + ": " + strings.TrimSpace(string(out))
+			return res
+		}
+		res.TestOK = true
+		fmt.Fprintf(cfg.Stdout, "[%s] default test suite OK under CGO_ENABLED=%s\n", CheckName, cfg.CGOEnabled)
 	}
-	res.TestOK = true
-	fmt.Fprintf(cfg.Stdout, "[%s] default test suite OK under CGO_ENABLED=%s\n", CheckName, cfg.CGOEnabled)
 
 	res.Status = StatusPass
 	fmt.Fprintf(cfg.Stdout, "[%s] %s\n", CheckName, res.Status)

@@ -4,12 +4,18 @@
 # tap/bucket) lives EXCLUSIVELY in release-dag.yml, which re-runs the decisive
 # gates on the exact SHA it publishes. This workflow keeps the fast PR/branch
 # checks:
-#   workspace-build-test — build + test every module discovered from go.work use
+#   workspace-build      — build every module discovered from go.work use
 #                          directives as a single gated job (new modules auto-included).
+#                          GH-236: the test leg moved out — the scoped suite runs in
+#                          test-gate / line-coverage / race; this job keeps the
+#                          all-modules COMPILE check only.
 #   layer-direction      — enforce cmd → surfaces → engine → core, naming any
 #                          upward/sideways import violation.
 #   release              — verify the reproducible (byte-identical) static build
 #                          and the grammar-subset embed gate.
+#
+# GH-236: all jobs skip on inert docs-only PRs via the shared heavy-scope
+# filter; a broken filter fails closed and runs them.
 name: release
 
 on:
@@ -18,16 +24,20 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    name: heavy-scope detection
+    uses: ./.github/workflows/heavy-scope.yml
+
   workspace-build-test:
-    name: workspace build + test (auto-discovered)
+    name: workspace build (auto-discovered)
+    needs: changes
+    # Fail closed: run unless the filter positively reported an inert diff.
+    if: ${{ needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          # The full suite runs seamready, whose release-line evidence needs history.
-          fetch-depth: 0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
@@ -35,11 +45,12 @@ jobs:
       # ./... honors go.work's use directives, so new modules are auto-included.
       - name: build all modules
         run: go build ./...
-      - name: test all modules
-        run: go test ./...
 
   layer-direction:
     name: layer-direction guard (cmd→surfaces→engine→core)
+    needs: changes
+    # Fail closed: run unless the filter positively reported an inert diff.
+    if: ${{ needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -54,6 +65,9 @@ jobs:
 
   release:
     name: reproducible static release binary
+    needs: changes
+    # Fail closed: run unless the filter positively reported an inert diff.
+    if: ${{ needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -95,6 +109,9 @@ jobs:
   # install.sh with shellcheck. Runs on push/PR — NOT tag-gated.
   install-script-drift:
     name: install scripts in sync (gen-install -check + shellcheck)
+    needs: changes
+    # Fail closed: run unless the filter positively reported an inert diff.
+    if: ${{ needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"

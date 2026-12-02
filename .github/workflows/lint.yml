@@ -15,8 +15,15 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    name: heavy-scope detection
+    uses: ./.github/workflows/heavy-scope.yml
+
   gofmt:
     name: gofmt (no drift)
+    needs: changes
+    # Fail closed: run unless the filter positively reported an inert diff.
+    if: ${{ needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -76,6 +83,9 @@ jobs:
 
   vet:
     name: go vet ./...
+    needs: changes
+    # Fail closed: run unless the filter positively reported an inert diff.
+    if: ${{ needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -90,6 +100,9 @@ jobs:
 
   race:
     name: go test -race ./...
+    needs: changes
+    # Fail closed: run unless the filter positively reported an inert diff.
+    if: ${{ needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -100,12 +113,20 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: race-detector test run
-        # -timeout is PER PACKAGE and defaults to 10m, which this repo has
-        # outgrown under race instrumentation: on the runner `internal/audit`
-        # measures 546s (91% of the default, passing by 54s) and
-        # `engine/conformance` now exceeds it outright. Both are legitimate
-        # work — conformance ingests every parity family across two stores and
-        # two profile axes — so the fix is headroom, not fewer cells. 30m is
-        # ~3x the worst observed package; a genuine hang still fails the job.
-        run: go test -race -timeout 30m ./...
+      - name: race-detector test run (scoped, GH-236)
+        # GH-236: the race run covers the same scoped package set as the rest
+        # of the per-PR suite — the harness rigs in
+        # .github/pr-suite-excludes.txt (internal/release 796s, internal/audit
+        # 768s, engine/conformance 556s, internal/bench 306s, cmd/eval +
+        # internal/eval 379s under race on 2026-12-01) are batch tooling, not
+        # product concurrency, and they moved to harness-nightly.yml. What
+        # remains here is where races actually live: ingest, graphstore,
+        # surfaces, the CLI. scripts/pr-suite-packages.sh applies the
+        # exclusion file with the same exact-or-child semantics as testgate's
+        # -exclude-file.
+        #
+        # -timeout is PER PACKAGE. 30m stays as hang headroom: the worst
+        # remaining package measured 258s (surfaces/client) on 2026-12-01, so
+        # the budget is ~7x the observed worst case; a genuine hang still
+        # fails the job.
+        run: go test -race -timeout 30m $(scripts/pr-suite-packages.sh)

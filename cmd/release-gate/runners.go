@@ -49,6 +49,41 @@ func DefaultGates() map[string]Runner {
 	}
 }
 
+// testgateDeferredDetail is the UNVERIFIED detail a pull-request run reports
+// for the testgate leg (GH-236). It names the substitute measurement and the
+// place the leg still runs unmodified, so the banner never reads as "the
+// suite was green here".
+const testgateDeferredDetail = "deferred on the pr context (GH-236): the standalone test-gate check runs the strict all-green suite on this PR; " +
+	"main and the release path run it inside release-gate (release-dag re-runs release-gate on the pushed SHA)"
+
+// deferredRunner stands in for a gate whose execution is owned by another
+// check in this context. It reports UNVERIFIED — never PASS — so the verdict
+// banner, the step summary and the publish guard all keep telling the truth:
+// this run did not take the measurement. UNVERIFIED is non-blocking on the pr
+// context and blocking on release, which is exactly the policy for a
+// measurement this run deliberately did not take (policy.go).
+type deferredRunner struct{ detail string }
+
+func (r *deferredRunner) Run() (float64, error) {
+	return 0, &UnverifiedError{Detail: r.detail}
+}
+
+// gatesForContext applies the context-owned gate substitutions. On the pr
+// context the testgate leg is deferred to the standalone test-gate check
+// (GH-236) — the suite ran there on the same checkout, so executing it again
+// inside release-gate measured nothing new and cost the PR board its longest
+// duplicate. The key stays in the map: a required gate that vanishes is ERROR
+// (policy.go), and this leg DID report — as UNVERIFIED. On every other
+// context the real runner is kept. The workflow states the context fact; what
+// the fact means is decided here, beside the gates.
+func gatesForContext(ctx Context) map[string]Runner {
+	gates := DefaultGates()
+	if ctx == ContextPR {
+		gates["testgate"] = &deferredRunner{detail: testgateDeferredDetail}
+	}
+	return gates
+}
+
 // DefaultEvalReport runs the Tier-1 eval scorecard (measured area scores,
 // signal/perf/setup metrics, regressions vs baseline) and parses the report.
 func DefaultEvalReport() (evalreport.Report, error) {
