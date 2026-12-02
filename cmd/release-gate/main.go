@@ -47,7 +47,7 @@ func main() {
 		}
 	}
 
-	result, err := Run(gateContext, DefaultGates(), DefaultEvalReport, DefaultUX, *baselinePath)
+	result, err := Run(gateContext, gatesForContext(gateContext), DefaultEvalReport, DefaultUX, *baselinePath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "release-gate: %v\n", err)
 		os.Exit(2)

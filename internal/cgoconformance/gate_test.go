@@ -199,3 +199,31 @@ func (w testWriter) Write(p []byte) (int, error) {
 	w.t.Logf("%s", p)
 	return len(p), nil
 }
+
+// TestRun_SkipTestsKeepsBuildLayerAssertions is the GH-236 wiring proof: with
+// SkipTests the gate must still pass on the build-layer assertions alone, and
+// TestOK must stay false — a skipped suite leg is not a passed one. The bogus
+// TestTarget proves the suite binary is never invoked: if the leg ran, the
+// gate would fail on it.
+func TestRun_SkipTestsKeepsBuildLayerAssertions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping end-to-end gate in -short mode")
+	}
+	if os.Getenv("CGOCONF_SKIP_E2E") == "1" {
+		t.Skip("CGOCONF_SKIP_E2E=1")
+	}
+	res := Run(context.Background(), GateConfig{
+		Target:     DefaultBuildTarget,
+		TestTarget: "./this/package/does/not/exist",
+		SkipTests:  true,
+		CGOEnabled: "0",
+		Stdout:     testWriter{t},
+	})
+	if res.Status != StatusPass {
+		t.Fatalf("gate %s with SkipTests: reason=%s buildOK=%v static=%v cgo=%v forest=%v",
+			res.Status, res.Reason, res.BuildOK, res.StaticLinked, res.CgoPackages, res.ForestPackages)
+	}
+	if res.TestOK {
+		t.Error("TestOK = true with SkipTests; a skipped leg must not report as passed")
+	}
+}

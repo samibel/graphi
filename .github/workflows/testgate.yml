@@ -3,6 +3,14 @@
 # Runs the default suite under CGO_ENABLED=0 and accepts no expected failures.
 # Permission-denial fixtures skip when the current filesystem does not enforce
 # chmod mode bits; every emitted test, package, or build failure remains fatal.
+#
+# GH-236: the suite runs SCOPED — the harness packages in
+# .github/pr-suite-excludes.txt (heavy release/audit/bench/eval/conformance
+# rigs with their own dedicated or nightly gates) no longer ride this run.
+# The scope is passed as -exclude-file so testgate's own discovery applies
+# the same exact-or-child semantics everywhere. On docs-only PRs the whole
+# job is skipped via the shared heavy-scope filter (inert diffs cannot move
+# the suite); a broken filter fails closed and runs the job.
 name: test-gate
 
 on:
@@ -11,8 +19,15 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    name: heavy-scope detection
+    uses: ./.github/workflows/heavy-scope.yml
+
   test-gate:
     name: test-gate (CGO_ENABLED=0)
+    needs: changes
+    # Fail closed: run unless the filter positively reported an inert diff.
+    if: ${{ needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -46,11 +61,11 @@ jobs:
       # problem the same way in SW-250.
       #
       # This step holds no policy: it reports the instrument's verdict and every
-      # non-zero verdict is still red here. Whether an UNVERIFIED measurement
-      # blocks a release is decided in cmd/release-gate/policy.go, and this
-      # standalone check is the duplicate full-suite execution the spec defers
-      # to the release-DAG split.
-      - name: strict all-green gate (full suite)
+      # non-zero verdict is still red here. Since GH-236 the release-gate's
+      # testgate leg defers to THIS check on pull requests (UNVERIFIED there,
+      # non-blocking); main and the release path still run the suite inside
+      # release-gate via release-dag.
+      - name: strict all-green gate (full suite, scoped)
         run: |
           go build -o "$RUNNER_TEMP/testgate" ./cmd/testgate
-          "$RUNNER_TEMP/testgate"
+          "$RUNNER_TEMP/testgate" -exclude-file .github/pr-suite-excludes.txt

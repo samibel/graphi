@@ -36,7 +36,7 @@ gates:
 
   - id: cgo
     gate: "CGo-free default build"
-    enforces: "the shipped default binary builds and tests with CGO_ENABLED=0 and pulls in no cgo-requiring package"
+    enforces: "the shipped default binary builds with CGO_ENABLED=0 and pulls in no cgo-requiring package (the embedded suite leg moved to the standalone test-gate check, GH-236)"
     workflow: cgoconformance.yml
     job: cgo-free-conformance
     cadence: "every PR and every push to main"

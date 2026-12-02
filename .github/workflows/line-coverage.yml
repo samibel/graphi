@@ -20,6 +20,14 @@
 # (test-gate already ran it) so the two instruments stay independent --
 # testgate's strict-JSON contract is untouched.
 #
+# GH-236: both suite runs are SCOPED to the same package set — the harness
+# packages in .github/pr-suite-excludes.txt no longer ride either run, so the
+# two instruments stay independent over an identical, smaller scope. The
+# package list comes from scripts/pr-suite-packages.sh, which applies the
+# exclusion file with the same exact-or-child semantics as testgate's
+# -exclude-file. On docs-only PRs this job is skipped via the shared
+# heavy-scope filter; a broken filter fails closed and runs the job.
+#
 # DEVIATION (documented per #224 AC-2): the ticket targets 80%, but the
 # measured domain baseline on 2026-12-01 (origin/main e68f0430) is 78.0% on
 # the Linux CI runner (25531/32737 statements; macOS local: 78.1%). The
@@ -41,8 +49,15 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    name: heavy-scope detection
+    uses: ./.github/workflows/heavy-scope.yml
+
   line-coverage:
     name: line-coverage
+    needs: changes
+    # Fail closed: run unless the filter positively reported an inert diff.
+    if: ${{ needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -61,8 +76,8 @@ jobs:
       - name: download Go modules
         run: go mod download
 
-      - name: run suite with coverage profile
-        run: go test ./... -coverprofile=coverage.out
+      - name: run suite with coverage profile (scoped, GH-236)
+        run: go test $(scripts/pr-suite-packages.sh) -coverprofile=coverage.out
 
       - name: line-coverage gate (domain-logic threshold)
         run: |

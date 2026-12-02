@@ -1,0 +1,50 @@
+# GH-236 — nightly home for the harness packages that left the per-PR suite.
+#
+# .github/pr-suite-excludes.txt scopes internal/release, internal/audit and
+# internal/bench out of the per-PR suite runs (test-gate, line-coverage,
+# race): they are batch harnesses whose per-PR gates live elsewhere
+# (bench.yml's budget gate, privacy-audit.yml's netns tripwire, release.yml's
+# cmd/release legs, graphi-broad.yml's tagged tests). Their PACKAGE tests —
+# and their race coverage — run here, nightly and on dispatch, so relocating
+# them never means losing them. internal/eval, cmd/eval and
+# engine/conformance are deliberately NOT here: they kept unfiltered per-PR
+# executions in eval.yml and executor-rollback.yml.
+#
+# A red run here means a harness regression slipped past the PR board —
+# treat it like a main-line failure: the next PR touching the package pays
+# the investigation.
+name: harness-nightly
+
+on:
+  schedule:
+    # 05:00 UTC — after the 03:00/04:00 nightly crowd (corpus, bench,
+    # jvm-groundtruth, parity), before the work day.
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+jobs:
+  harness-tests:
+    name: harness package tests (suite + race)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          # internal/release evidence tests resolve historical tags.
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: download Go modules
+        run: go mod download
+      - name: harness package tests
+        run: go test -count=1 ./internal/release/... ./internal/audit/... ./internal/bench/...
+      - name: harness package tests under race
+        # The race detector requires cgo on linux — a property of the TEST
+        # binary only, the same sanctioned exception lint.yml's race job
+        # carries. The default binary's CGO-free claim is unaffected
+        # (cgoconformance enforces it on the CGO_ENABLED=0 build).
+        run: CGO_ENABLED=1 go test -race -count=1 -timeout 30m ./internal/release/... ./internal/audit/... ./internal/bench/...
